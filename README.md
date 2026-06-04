@@ -9,7 +9,8 @@
 
 `pq-bridge-core` is a portable post-quantum bridge-authorization and route
 policy kit. It verifies ML-DSA-65 committee attestations, computes
-domain-separated bridge-intent hashes, and enforces route safety policy:
+domain-separated bridge-intent and route-policy message hashes, and enforces
+route safety policy:
 drain caps, circuit breakers, cooldown/finality thresholds, trust disclosure,
 insurance references, and immutable route config after activation.
 
@@ -55,6 +56,38 @@ fn verify_route(
 Operators sign `attestation_hash(intent, operators)`. That binds the canonical
 bridge intent to the operator epoch and roster hash, so signatures cannot be
 replayed under a stale committee.
+
+## Route-Policy Messages
+
+`BridgeIntent` remains available for fixed numeric-chain routes. For routes that
+need named/non-EVM chains or account recipients, use `RoutePolicyMessage`.
+
+`RoutePolicyMessage` provides:
+
+- deterministic 32-byte route, chain, adapter, asset, and policy keys
+- fixed-width canonical bytes for signing
+- NEAR account-recipient validation
+- `route_policy_message_hash`
+- `route_policy_attestation_hash`
+- `verify_route_policy_attestation`
+
+The initial testnet route labels are included:
+
+- `mono:testnet-69420`
+- `near:testnet`
+- `mono-testnet-near-testnet-lyth-v1`
+- `policy:pq-attested:v1`
+
+## NEAR Testnet Skeleton
+
+The NEAR `wLYTH` bridge skeleton lives in
+[`contracts/near-wlyth`](./contracts/near-wlyth). It exposes a NEP-141 wrapped
+token and gates mint claims with `RoutePolicyMessage` plus ML-DSA-65 committee
+attestations.
+
+It is a testnet scaffold. NEAR accounts remain classical unless NEAR adds or
+adopts a post-quantum account/signature path; this contract only makes the
+bridge claim path PQ-attested.
 
 ## Safety Model
 
