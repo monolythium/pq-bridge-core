@@ -12,6 +12,7 @@ use sha3::{
 use crate::{
     error::VerifyError,
     message::{canonical_hash, put_bytes, put_u64, BridgeIntent},
+    route_policy_message::{route_policy_message_hash, RoutePolicyMessage},
 };
 
 /// Encoded ML-DSA-65 public key length in bytes.
@@ -97,9 +98,27 @@ pub fn roster_hash(epoch: u64, keys: &[MlDsaPublicKeyBytes]) -> [u8; 32] {
 /// prevents replaying otherwise-valid signatures under a stale committee.
 #[must_use]
 pub fn attestation_hash(intent: &BridgeIntent, operators: &OperatorSet) -> [u8; 32] {
+    attestation_hash_for_message(&canonical_hash(intent), operators)
+}
+
+/// Compute the exact byte message operators sign for a route-policy message.
+///
+/// This uses the same operator-epoch and roster binding as [`attestation_hash`],
+/// with [`route_policy_message_hash`] as the attested message digest.
+#[must_use]
+pub fn route_policy_attestation_hash(
+    message: &RoutePolicyMessage,
+    operators: &OperatorSet,
+) -> [u8; 32] {
+    attestation_hash_for_message(&route_policy_message_hash(message), operators)
+}
+
+/// Compute an operator-set-bound attestation hash for any canonical message hash.
+#[must_use]
+pub fn attestation_hash_for_message(message_hash: &[u8; 32], operators: &OperatorSet) -> [u8; 32] {
     let mut ctx = [0u8; 32 + 8 + 32];
     let mut offset = 0;
-    put_bytes(&mut ctx, &mut offset, &canonical_hash(intent));
+    put_bytes(&mut ctx, &mut offset, message_hash);
     put_u64(&mut ctx, &mut offset, operators.epoch);
     put_bytes(&mut ctx, &mut offset, &operators.roster_hash);
 
@@ -126,27 +145,39 @@ pub fn verify_attestation(
 ) -> Result<(), VerifyError> {
     validate_static_inputs(intent, sigs, operators, threshold, now)?;
 
-    let message = attestation_hash(intent, operators);
-    let mut seen = Vec::with_capacity(sigs.len());
+    let attested = attestation_hash(intent, operators);
+    verify_signatures(sigs, operators, &attested)
+}
 
-    for (index, sig_bytes) in sigs {
-        if seen.contains(index) {
-            return Err(VerifyError::DuplicateSigner);
-        }
-        seen.push(*index);
+/// Verify exactly `threshold.k` distinct ML-DSA-65 operator signatures for a
+/// route-policy message.
+///
+/// The signature message is [`route_policy_attestation_hash`].
+pub fn verify_route_policy_attestation(
+    message: &RoutePolicyMessage,
+    sigs: &[IndexedSignature],
+    operators: &OperatorSet,
+    threshold: Threshold,
+    now: u64,
+) -> Result<(), VerifyError> {
+    validate_attestation_inputs(message.expiry, sigs, operators, threshold, now)?;
 
-        let key = operators
-            .keys
-            .get(usize::from(*index))
-            .ok_or(VerifyError::OperatorIndexOutOfRange)?;
-        verify_one(key, sig_bytes, &message)?;
-    }
-
-    Ok(())
+    let attested = route_policy_attestation_hash(message, operators);
+    verify_signatures(sigs, operators, &attested)
 }
 
 fn validate_static_inputs(
     intent: &BridgeIntent,
+    sigs: &[IndexedSignature],
+    operators: &OperatorSet,
+    threshold: Threshold,
+    now: u64,
+) -> Result<(), VerifyError> {
+    validate_attestation_inputs(intent.expiry, sigs, operators, threshold, now)
+}
+
+fn validate_attestation_inputs(
+    expiry: u64,
     sigs: &[IndexedSignature],
     operators: &OperatorSet,
     threshold: Threshold,
@@ -163,7 +194,7 @@ fn validate_static_inputs(
     if !operators.has_valid_roster_hash() {
         return Err(VerifyError::RosterHashMismatch);
     }
-    if now > intent.expiry {
+    if now > expiry {
         return Err(VerifyError::Expired);
     }
     if sigs.len() < k {
@@ -172,6 +203,29 @@ fn validate_static_inputs(
     if sigs.len() > k {
         return Err(VerifyError::TooManySignatures);
     }
+    Ok(())
+}
+
+fn verify_signatures(
+    sigs: &[IndexedSignature],
+    operators: &OperatorSet,
+    message: &[u8; 32],
+) -> Result<(), VerifyError> {
+    let mut seen = Vec::with_capacity(sigs.len());
+
+    for (index, sig_bytes) in sigs {
+        if seen.contains(index) {
+            return Err(VerifyError::DuplicateSigner);
+        }
+        seen.push(*index);
+
+        let key = operators
+            .keys
+            .get(usize::from(*index))
+            .ok_or(VerifyError::OperatorIndexOutOfRange)?;
+        verify_one(key, sig_bytes, message)?;
+    }
+
     Ok(())
 }
 

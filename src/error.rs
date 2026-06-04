@@ -65,6 +65,19 @@ pub enum PolicyError {
     MissingInsurance,
 }
 
+/// Errors returned while constructing canonical route-policy messages.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MessageError {
+    /// The route action byte is not recognized.
+    InvalidAction,
+    /// The encoded recipient is empty.
+    EmptyRecipient,
+    /// The encoded recipient exceeds the route-policy message limit.
+    RecipientTooLong,
+    /// The recipient is not a valid NEAR account ID for the NEAR adapter.
+    InvalidNearAccountId,
+}
+
 impl fmt::Display for VerifyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -110,6 +123,17 @@ impl fmt::Display for PolicyError {
     }
 }
 
+impl fmt::Display for MessageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::InvalidAction => "invalid route action",
+            Self::EmptyRecipient => "empty recipient",
+            Self::RecipientTooLong => "recipient too long",
+            Self::InvalidNearAccountId => "invalid NEAR account id",
+        })
+    }
+}
+
 #[cfg(feature = "std")]
 impl std::error::Error for VerifyError {}
 
@@ -118,3 +142,6 @@ impl std::error::Error for RouteError {}
 
 #[cfg(feature = "std")]
 impl std::error::Error for PolicyError {}
+
+#[cfg(feature = "std")]
+impl std::error::Error for MessageError {}

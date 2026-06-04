@@ -1,0 +1,15 @@
+[package]
+name = "near-wlyth-bridge"
+version = "0.0.1"
+edition = "2021"
+rust-version = "1.93"
+publish = false
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+near-contract-standards = "=5.28.0"
+near-sdk = { version = "=5.28.0", features = ["legacy"] }
+pq-bridge-core = { path = "../..", default-features = false }
